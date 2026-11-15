@@ -1,0 +1,1545 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GridSlicer - Wizualne cięcie obrazów i PDF</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- PDF.js CDN -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+    <!-- JSZip CDN -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <!-- jsPDF CDN -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    }
+                }
+            }
+        };
+    </script>
+
+    <style>
+        /* Niestandardowe paski przewijania (Material Light) */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f5f9;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+
+        /* Jasna szachownica przezroczystości pod płótnem */
+        .checkerboard-bg {
+            background-color: #ffffff;
+            background-image: 
+                linear-gradient(45deg, #f1f5f9 25%, transparent 25%), 
+                linear-gradient(-45deg, #f1f5f9 25%, transparent 25%), 
+                linear-gradient(45deg, transparent 75%, #f1f5f9 75%), 
+                linear-gradient(-45deg, transparent 75%, #f1f5f9 75%);
+            background-size: 20px 20px;
+            background-position: 0 0, 0 10px, 10px -10px, -10px 0px;
+        }
+
+        /* Ukrycie strzałek w polach numerycznych */
+        input[type=number]::-webkit-inner-spin-button, 
+        input[type=number]::-webkit-outer-spin-button { 
+            -webkit-appearance: none; 
+            margin: 0; 
+        }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800 font-sans h-screen flex flex-col overflow-hidden select-none">
+
+    <!-- Górny pasek narzędzi (Material App Bar) -->
+    <header class="h-14 bg-white border-b border-slate-200 shadow-sm px-3 lg:px-4 flex items-center justify-between gap-2 shrink-0 z-20">
+        <!-- Logo i wczytywanie pliku -->
+        <div class="flex items-center gap-3">
+            <div class="flex items-center gap-2 text-indigo-600 font-bold text-base tracking-tight">
+                <div class="w-8 h-8 rounded-lg bg-indigo-50 border border-indigo-200/80 flex items-center justify-center shadow-2xs">
+                    <i data-lucide="grid" class="w-4 h-4 text-indigo-600"></i>
+                </div>
+                <span class="hidden sm:inline text-slate-900">Grid<span class="text-indigo-600">Slicer</span></span>
+            </div>
+
+            <div class="h-5 w-px bg-slate-200 hidden sm:block"></div>
+
+            <label for="file-input" class="cursor-pointer bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 text-white text-xs font-medium px-3.5 py-2 rounded-lg transition flex items-center gap-1.5 shadow-sm">
+                <i data-lucide="upload" class="w-3.5 h-3.5"></i>
+                <span>Wgraj obraz / PDF</span>
+            </label>
+            <input id="file-input" type="file" accept="image/*,application/pdf" class="hidden" />
+
+            <span id="file-name-badge" class="hidden md:inline-block text-xs text-slate-600 bg-slate-100 border border-slate-200 px-2.5 py-1 rounded-md truncate max-w-[200px]">
+                Brak pliku
+            </span>
+        </div>
+
+        <!-- Środek: Narzędzia cięcia (Material Segmented Control) -->
+        <div class="flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200/80">
+            <button id="tool-v" title="Dodaj cięcie pionowe (V)" class="tool-btn active flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition bg-indigo-600 text-white shadow-sm">
+                <i data-lucide="split-square-horizontal" class="w-3.5 h-3.5"></i>
+                <span class="hidden md:inline">Pionowo</span>
+            </button>
+            <button id="tool-h" title="Dodaj cięcie poziome (H)" class="tool-btn flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-white/80 transition">
+                <i data-lucide="split-square-vertical" class="w-3.5 h-3.5"></i>
+                <span class="hidden md:inline">Poziomo</span>
+            </button>
+            <button id="tool-eraser" title="Usuń linię kliknięciem (E)" class="tool-btn flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:text-rose-600 hover:bg-white/80 transition">
+                <i data-lucide="eraser" class="w-3.5 h-3.5"></i>
+                <span class="hidden md:inline">Usuń linię</span>
+            </button>
+        </div>
+
+        <!-- Prawa strona: Cofnij i Wyczyść -->
+        <div class="flex items-center gap-1.5">
+            <button id="btn-undo" disabled title="Cofnij (Ctrl+Z)" class="p-2 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 disabled:opacity-35 disabled:pointer-events-none transition">
+                <i data-lucide="undo-2" class="w-4 h-4"></i>
+            </button>
+            <button id="btn-clear" disabled title="Wyczyść wszystkie linie na tej stronie" class="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium text-rose-600 hover:bg-rose-50 border border-transparent hover:border-rose-200 disabled:opacity-35 disabled:pointer-events-none transition">
+                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                <span class="hidden sm:inline">Wyczyść</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- Pasek nawigacji stron PDF (ukryty dla zwykłych obrazów) -->
+    <div id="pdf-nav-bar" class="hidden bg-white border-b border-slate-200 px-4 py-2 flex flex-wrap items-center justify-between gap-3 shrink-0 z-10 shadow-2xs">
+        <div class="flex items-center gap-2">
+            <span class="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-md">
+                <i data-lucide="file-text" class="w-3.5 h-3.5 text-amber-600"></i>
+                Dokument PDF
+            </span>
+            <span id="pdf-configured-info" class="text-xs text-slate-500 hidden sm:inline">
+                Podzielone strony: <strong class="text-slate-800">0</strong>
+            </span>
+        </div>
+
+        <!-- Kontrolki wyboru strony -->
+        <div class="flex items-center gap-1.5">
+            <button id="btn-pdf-prev" class="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 disabled:opacity-40 text-slate-700 transition" title="Poprzednia strona">
+                <i data-lucide="chevron-left" class="w-4 h-4"></i>
+            </button>
+            
+            <div class="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1 text-xs">
+                <span class="text-slate-500">Strona:</span>
+                <select id="pdf-page-select" class="bg-transparent text-slate-900 font-semibold focus:outline-none cursor-pointer">
+                    <option value="1">1</option>
+                </select>
+                <span class="text-slate-400">z <span id="pdf-total-pages">1</span></span>
+            </div>
+
+            <button id="btn-pdf-next" class="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 disabled:opacity-40 text-slate-700 transition" title="Następna strona">
+                <i data-lucide="chevron-right" class="w-4 h-4"></i>
+            </button>
+        </div>
+
+        <!-- Jakość renderowania PDF -->
+        <div class="flex items-center gap-2 text-xs">
+            <label for="pdf-scale-select" class="text-slate-500 hidden md:inline">Rozdzielczość:</label>
+            <select id="pdf-scale-select" class="bg-white border border-slate-300 text-slate-700 rounded-lg px-2.5 py-1 text-xs focus:outline-none focus:border-indigo-500 shadow-2xs">
+                <option value="1">1x (Szybka)</option>
+                <option value="2" selected>2x (Wysoka - Zalecana)</option>
+                <option value="3">3x (Druk / Ultra)</option>
+            </select>
+        </div>
+    </div>
+
+    <!-- Główny obszar roboczy -->
+    <div class="flex-1 flex flex-col lg:flex-row overflow-hidden relative">
+
+        <!-- Lewy Panel: Generator równej siatki i Ustawienia (Material Navigation Drawer) -->
+        <aside class="w-full lg:w-64 bg-white border-b lg:border-b-0 lg:border-r border-slate-200 p-3 lg:p-4 flex flex-row lg:flex-col justify-between lg:justify-start gap-4 overflow-x-auto lg:overflow-y-auto shrink-0 z-10">
+            
+            <!-- Generator równej siatki -->
+            <div class="flex-1 lg:flex-none space-y-2.5 min-w-[230px]">
+                <div class="flex items-center justify-between">
+                    <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+                        <i data-lucide="layout-grid" class="w-3.5 h-3.5 text-indigo-600"></i>
+                        Automatyczna siatka
+                    </h2>
+                </div>
+                
+                <div class="bg-slate-50/80 border border-slate-200/90 rounded-xl p-3 space-y-3 shadow-2xs">
+                    <div class="grid grid-cols-2 gap-2">
+                        <div>
+                            <label class="block text-[11px] font-medium text-slate-600 mb-1">Kolumny (Pion)</label>
+                            <input id="grid-cols" type="number" min="1" max="50" value="2" class="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 text-center font-semibold focus:border-indigo-600 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none transition">
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-medium text-slate-600 mb-1">Wiersze (Poziom)</label>
+                            <input id="grid-rows" type="number" min="1" max="50" value="2" class="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 text-center font-semibold focus:border-indigo-600 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none transition">
+                        </div>
+                    </div>
+                    <button id="btn-generate-grid" disabled class="w-full bg-white hover:bg-indigo-600 disabled:opacity-40 disabled:pointer-events-none text-slate-800 hover:text-white text-xs font-medium py-2 rounded-lg transition flex items-center justify-center gap-1.5 border border-slate-300 hover:border-indigo-600 shadow-2xs">
+                        <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+                        <span>Podziel równo</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Opcje wielostronicowe PDF -->
+            <div id="pdf-settings-box" class="hidden flex-1 lg:flex-none space-y-2.5 min-w-[220px]">
+                <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+                    <i data-lucide="copy" class="w-3.5 h-3.5 text-amber-600"></i>
+                    Kopiowanie siatki PDF
+                </h2>
+                <div class="bg-slate-50/80 border border-slate-200/90 rounded-xl p-3 space-y-2 shadow-2xs">
+                    <button id="btn-apply-grid-all-pages" class="w-full bg-white hover:bg-amber-600 text-slate-800 hover:text-white text-xs font-medium py-2 px-2.5 rounded-lg transition flex items-center justify-center gap-1.5 border border-slate-300 hover:border-amber-600 shadow-2xs">
+                        <i data-lucide="copy-check" class="w-3.5 h-3.5"></i>
+                        <span>Zastosuj siatkę do wszystkich stron</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Instrukcja obsługi -->
+            <div class="hidden lg:block space-y-2 pt-3 border-t border-slate-200">
+                <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-500">Sterowanie</h3>
+                <ul class="text-[11px] text-slate-600 space-y-2 leading-relaxed">
+                    <li class="flex items-start gap-2">
+                        <span class="bg-slate-100 border border-slate-200 text-slate-700 px-1.5 py-0.5 rounded font-mono text-[10px] shrink-0">Klik</span>
+                        <span>Dodaj nową linię cięcia w miejscu kursora.</span>
+                    </li>
+                    <li class="flex items-start gap-2">
+                        <span class="bg-slate-100 border border-slate-200 text-slate-700 px-1.5 py-0.5 rounded font-mono text-[10px] shrink-0">Przeciągnij</span>
+                        <span>Złap istniejącą linię, aby ją przesunąć.</span>
+                    </li>
+                    <li class="flex items-start gap-2">
+                        <span class="bg-slate-100 border border-slate-200 text-slate-700 px-1.5 py-0.5 rounded font-mono text-[10px] shrink-0">PPM / 2xKlik</span>
+                        <span>Szybkie usunięcie pojedynczej linii.</span>
+                    </li>
+                    <li class="flex items-start gap-2">
+                        <span class="bg-slate-100 border border-slate-200 text-slate-700 px-1.5 py-0.5 rounded font-mono text-[10px] shrink-0">V / H / E</span>
+                        <span>Przełącz narzędzie (Pion / Poziom / Gumka).</span>
+                    </li>
+                </ul>
+            </div>
+
+            <!-- Informacje o bieżącym dokumencie -->
+            <div class="hidden lg:block mt-auto pt-3 border-t border-slate-200 text-[11px] text-slate-500 space-y-1">
+                <div class="flex justify-between">
+                    <span>Wymiary oryginału:</span>
+                    <span id="info-dimensions" class="text-slate-800 font-medium font-mono">-</span>
+                </div>
+                <div class="flex justify-between">
+                    <span>Pozycja kursora:</span>
+                    <span id="info-cursor" class="text-slate-800 font-medium font-mono">-</span>
+                </div>
+            </div>
+        </aside>
+
+        <!-- Środek: Interaktywne płótno (Canvas) -->
+        <main id="canvas-viewport" class="flex-1 bg-slate-100/90 relative overflow-auto flex items-center justify-center p-4 lg:p-8">
+            
+            <!-- Ekran powitalny / Dropzone (Material Elevated Card) -->
+            <div id="drop-zone" class="max-w-md w-full border-2 border-dashed border-slate-300 hover:border-indigo-500 bg-white rounded-2xl p-8 text-center transition-all flex flex-col items-center justify-center gap-4 shadow-sm">
+                <div class="w-16 h-16 rounded-2xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-600">
+                    <i data-lucide="image-plus" class="w-8 h-8"></i>
+                </div>
+                <div class="space-y-1.5">
+                    <h1 class="text-lg font-semibold text-slate-900">Przeciągnij i upuść plik tutaj</h1>
+                    <p class="text-xs text-slate-500 leading-relaxed">
+                        Obsługiwane formaty: <strong class="text-slate-700">PNG, JPG, WEBP</strong> oraz wielostronicowe dokumenty <strong class="text-slate-700">PDF</strong>.
+                    </p>
+                </div>
+                <label for="file-input" class="cursor-pointer bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold px-5 py-2.5 rounded-xl transition shadow-md shadow-indigo-600/20">
+                    Wybierz plik z dysku
+                </label>
+            </div>
+
+            <!-- Kontener Canvas -->
+            <div id="canvas-wrapper" class="hidden relative shadow-xl shadow-slate-300/80 rounded-sm overflow-hidden checkerboard-bg border border-slate-300">
+                <canvas id="editor-canvas" class="block cursor-crosshair touch-none"></canvas>
+            </div>
+
+            <!-- Pływający pasek powiększenia (Material Floating Pill) -->
+            <div id="zoom-controls" class="hidden fixed bottom-4 lg:bottom-6 left-1/2 -translate-x-1/2 bg-white/95 backdrop-blur-md border border-slate-200 rounded-full px-3.5 py-1.5 flex items-center gap-2 shadow-lg shadow-slate-300/50 z-20">
+                <button id="btn-zoom-out" class="p-1 text-slate-500 hover:text-slate-900 transition" title="Pomniejsz">
+                    <i data-lucide="zoom-out" class="w-4 h-4"></i>
+                </button>
+                <span id="zoom-level-text" class="text-xs font-mono font-semibold text-slate-800 min-w-[46px] text-center">100%</span>
+                <button id="btn-zoom-in" class="p-1 text-slate-500 hover:text-slate-900 transition" title="Powiększ">
+                    <i data-lucide="zoom-in" class="w-4 h-4"></i>
+                </button>
+                <div class="h-3.5 w-px bg-slate-200"></div>
+                <button id="btn-zoom-fit" class="text-[11px] font-semibold text-indigo-600 hover:text-indigo-700 px-1.5 transition" title="Dopasuj do ekranu">
+                    Dopasuj
+                </button>
+            </div>
+
+            <!-- Nakładka ładowania -->
+            <div id="loading-overlay" class="hidden absolute inset-0 bg-white/80 backdrop-blur-sm z-30 flex flex-col items-center justify-center gap-3">
+                <div class="w-10 h-10 border-4 border-indigo-100 border-t-indigo-600 rounded-full animate-spin"></div>
+                <p id="loading-text" class="text-xs font-semibold text-slate-700">Przetwarzanie pliku...</p>
+            </div>
+        </main>
+
+        <!-- Prawy Panel: Podgląd wycinków i Eksport -->
+        <aside class="w-full lg:w-72 bg-white border-t lg:border-t-0 lg:border-l border-slate-200 flex flex-col max-h-[38vh] lg:max-h-none shrink-0 z-10">
+            
+            <!-- Nagłówek panelu wycinków -->
+            <div class="p-3 lg:p-4 border-b border-slate-200 flex items-center justify-between shrink-0">
+                <div class="flex items-center gap-2">
+                    <i data-lucide="scissors" class="w-4 h-4 text-emerald-600"></i>
+                    <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-800">Wynikowe części</h2>
+                </div>
+                <span id="slices-count-badge" class="bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-bold px-2.5 py-0.5 rounded-full">
+                    0
+                </span>
+            </div>
+
+            <!-- Siatka miniatur wycinków -->
+            <div id="slices-preview-list" class="flex-1 overflow-y-auto p-3 grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-2 gap-2.5 content-start bg-slate-50/50">
+                <div class="col-span-full text-center py-8 text-xs text-slate-400">
+                    Wgraj plik, aby zobaczyć podgląd podzielonych części.
+                </div>
+            </div>
+
+            <!-- Sekcja Eksportu -->
+            <div class="p-3 lg:p-4 border-t border-slate-200 bg-white space-y-2.5 shrink-0">
+                <!-- Wybór formatu kompresji -->
+                <div class="flex items-center justify-between text-xs">
+                    <span class="text-slate-600 font-medium">Format obrazów:</span>
+                    <div class="grid grid-cols-2 gap-1 bg-slate-100 p-1 rounded-lg border border-slate-200">
+                        <button id="fmt-png" class="px-2.5 py-0.5 text-[11px] font-semibold rounded bg-white text-slate-900 shadow-2xs transition">PNG</button>
+                        <button id="fmt-jpeg" class="px-2.5 py-0.5 text-[11px] font-medium rounded text-slate-500 hover:text-slate-900 transition">JPEG</button>
+                    </div>
+                </div>
+
+                <!-- Eksport do PDF (Główna funkcja) -->
+                <div class="space-y-1.5 pt-1">
+                    <span class="text-[10px] font-semibold uppercase tracking-wider text-slate-400 block">Dokument PDF (1 kafel = 1 strona)</span>
+                    <button id="btn-export-pdf-page" disabled class="w-full bg-rose-600 hover:bg-rose-700 disabled:opacity-40 disabled:pointer-events-none text-white text-xs font-semibold py-2 px-3 rounded-xl transition flex items-center justify-center gap-2 shadow-sm shadow-rose-600/20">
+                        <i data-lucide="file-output" class="w-4 h-4"></i>
+                        <span>Eksportuj stronę do PDF</span>
+                    </button>
+
+                    <button id="btn-export-pdf-all" class="hidden w-full bg-amber-600 hover:bg-amber-700 disabled:opacity-40 disabled:pointer-events-none text-white text-xs font-semibold py-2 px-3 rounded-xl transition flex items-center justify-center gap-2 shadow-sm shadow-amber-600/20">
+                        <i data-lucide="files" class="w-4 h-4"></i>
+                        <span>Eksportuj cały PDF (wszystkie strony)</span>
+                    </button>
+                </div>
+
+                <!-- Eksport do archiwum ZIP -->
+                <div class="space-y-1.5 pt-1.5 border-t border-slate-100">
+                    <span class="text-[10px] font-semibold uppercase tracking-wider text-slate-400 block">Pojedyncze pliki graficzne (ZIP)</span>
+                    <button id="btn-export-zip-page" disabled class="w-full bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 disabled:pointer-events-none text-white text-xs font-semibold py-2 px-3 rounded-xl transition flex items-center justify-center gap-2 shadow-sm shadow-indigo-600/20">
+                        <i data-lucide="archive" class="w-4 h-4"></i>
+                        <span>Pobierz z tej strony (ZIP)</span>
+                    </button>
+
+                    <button id="btn-export-zip-all" class="hidden w-full bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 disabled:pointer-events-none text-white text-xs font-semibold py-2 px-3 rounded-xl transition flex items-center justify-center gap-2 shadow-sm shadow-emerald-600/20">
+                        <i data-lucide="layers" class="w-4 h-4"></i>
+                        <span>Pobierz cały PDF (ZIP)</span>
+                    </button>
+                </div>
+            </div>
+        </aside>
+    </div>
+
+    <!-- Powiadomienia Toast -->
+    <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+    <script>
+        // Konfiguracja workera PDF.js
+        if (window.pdfjsLib) {
+            pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+        }
+
+        // Inicjalizacja ikon Lucide
+        lucide.createIcons();
+
+        /**
+         * Globalny stan aplikacji
+         */
+        const state = {
+            fileType: null, // 'image' | 'pdf'
+            fileName: 'dokument',
+            pdfDoc: null,
+            totalPages: 1,
+            currentPage: 1,
+            pdfScale: 2,
+            // Słownik przechowujący konfigurację linii dla każdej strony: { [pageNum]: { vLines: number[], hLines: number[], history: Array } }
+            pagesData: {},
+            activeTool: 'v', // 'v' (pionowa) | 'h' (pozioma) | 'eraser' (gumka)
+            zoom: 1,
+            exportFormat: 'png', // 'png' | 'jpeg'
+            
+            // Źródłowe płótno z wyrenderowanym aktualnym obrazem lub stroną PDF
+            sourceCanvas: document.createElement('canvas'),
+            
+            // Stan interakcji myszy / dotyku
+            hoverPos: null,       // { x: 0..1, y: 0..1 }
+            hoveredLine: null,    // { type: 'v'|'h', index: number }
+            draggingLine: null,   // { type: 'v'|'h', index: number }
+            highlightedSlice: null // indeks podświetlanego kafelka z panelu podglądu
+        };
+
+        /**
+         * Referencje do elementów DOM
+         */
+        const els = {
+            fileInput: document.getElementById('file-input'),
+            fileNameBadge: document.getElementById('file-name-badge'),
+            dropZone: document.getElementById('drop-zone'),
+            canvasViewport: document.getElementById('canvas-viewport'),
+            canvasWrapper: document.getElementById('canvas-wrapper'),
+            editorCanvas: document.getElementById('editor-canvas'),
+            loadingOverlay: document.getElementById('loading-overlay'),
+            loadingText: document.getElementById('loading-text'),
+
+            toolV: document.getElementById('tool-v'),
+            toolH: document.getElementById('tool-h'),
+            toolEraser: document.getElementById('tool-eraser'),
+            btnUndo: document.getElementById('btn-undo'),
+            btnClear: document.getElementById('btn-clear'),
+
+            pdfNavBar: document.getElementById('pdf-nav-bar'),
+            pdfConfiguredInfo: document.getElementById('pdf-configured-info'),
+            btnPdfPrev: document.getElementById('btn-pdf-prev'),
+            btnPdfNext: document.getElementById('btn-pdf-next'),
+            pdfPageSelect: document.getElementById('pdf-page-select'),
+            pdfTotalPages: document.getElementById('pdf-total-pages'),
+            pdfScaleSelect: document.getElementById('pdf-scale-select'),
+            pdfSettingsBox: document.getElementById('pdf-settings-box'),
+            btnApplyGridAllPages: document.getElementById('btn-apply-grid-all-pages'),
+
+            gridCols: document.getElementById('grid-cols'),
+            gridRows: document.getElementById('grid-rows'),
+            btnGenerateGrid: document.getElementById('btn-generate-grid'),
+
+            infoDimensions: document.getElementById('info-dimensions'),
+            infoCursor: document.getElementById('info-cursor'),
+
+            zoomControls: document.getElementById('zoom-controls'),
+            btnZoomOut: document.getElementById('btn-zoom-out'),
+            btnZoomIn: document.getElementById('btn-zoom-in'),
+            btnZoomFit: document.getElementById('btn-zoom-fit'),
+            zoomLevelText: document.getElementById('zoom-level-text'),
+
+            slicesCountBadge: document.getElementById('slices-count-badge'),
+            slicesPreviewList: document.getElementById('slices-preview-list'),
+            fmtPng: document.getElementById('fmt-png'),
+            fmtJpeg: document.getElementById('fmt-jpeg'),
+
+            btnExportPdfPage: document.getElementById('btn-export-pdf-page'),
+            btnExportPdfAll: document.getElementById('btn-export-pdf-all'),
+            btnExportZipPage: document.getElementById('btn-export-zip-page'),
+            btnExportZipAll: document.getElementById('btn-export-zip-all'),
+
+            toastContainer: document.getElementById('toast-container')
+        };
+
+        const ctx = els.editorCanvas.getContext('2d');
+
+        /**
+         * Funkcje pomocnicze
+         */
+        function showToast(message, type = 'info') {
+            const toast = document.createElement('div');
+            const colors = {
+                info: 'bg-slate-900 border-slate-800 text-white',
+                success: 'bg-emerald-600 border-emerald-700 text-white',
+                error: 'bg-rose-600 border-rose-700 text-white'
+            };
+            toast.className = `pointer-events-auto border px-4 py-2.5 rounded-xl shadow-lg text-xs font-medium flex items-center gap-2 transition-all duration-300 transform translate-y-2 opacity-0 ${colors[type] || colors.info}`;
+            toast.textContent = message;
+            els.toastContainer.appendChild(toast);
+
+            requestAnimationFrame(() => {
+                toast.classList.remove('translate-y-2', 'opacity-0');
+            });
+
+            setTimeout(() => {
+                toast.classList.add('opacity-0', 'translate-y-2');
+                setTimeout(() => toast.remove(), 300);
+            }, 3200);
+        }
+
+        function setLoading(isLoading, text = 'Przetwarzanie...') {
+            els.loadingText.textContent = text;
+            if (isLoading) {
+                els.loadingOverlay.classList.remove('hidden');
+            } else {
+                els.loadingOverlay.classList.add('hidden');
+            }
+        }
+
+        function getCurrentPageData() {
+            if (!state.pagesData[state.currentPage]) {
+                state.pagesData[state.currentPage] = {
+                    vLines: [],
+                    hLines: [],
+                    history: []
+                };
+            }
+            return state.pagesData[state.currentPage];
+        }
+
+        function pushHistory() {
+            const data = getCurrentPageData();
+            data.history.push({
+                vLines: [...data.vLines],
+                hLines: [...data.hLines]
+            });
+            if (data.history.length > 30) {
+                data.history.shift();
+            }
+            updateActionButtons();
+        }
+
+        function undo() {
+            const data = getCurrentPageData();
+            if (data.history.length === 0) return;
+            const prev = data.history.pop();
+            data.vLines = prev.vLines;
+            data.hLines = prev.hLines;
+            renderCanvas();
+            updateSlicesPreview();
+            updateActionButtons();
+        }
+
+        function getSortedBoundaries(pageData = getCurrentPageData()) {
+            const xs = [0, ...[...pageData.vLines].sort((a, b) => a - b), 1];
+            const ys = [0, ...[...pageData.hLines].sort((a, b) => a - b), 1];
+            return { xs, ys };
+        }
+
+        function getPolishSliceWord(count) {
+            if (count === 1) return 'część';
+            const mod10 = count % 10;
+            const mod100 = count % 100;
+            if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return 'części';
+            return 'części';
+        }
+
+        function updateActionButtons() {
+            const hasFile = Boolean(state.fileType);
+            const data = getCurrentPageData();
+
+            els.btnUndo.disabled = !hasFile || data.history.length === 0;
+            els.btnClear.disabled = !hasFile || (data.vLines.length === 0 && data.hLines.length === 0);
+            els.btnGenerateGrid.disabled = !hasFile;
+            els.btnExportPdfPage.disabled = !hasFile;
+            els.btnExportZipPage.disabled = !hasFile;
+
+            if (state.fileType === 'pdf') {
+                const configuredCount = Object.values(state.pagesData).filter(
+                    p => p && (p.vLines.length > 0 || p.hLines.length > 0)
+                ).length;
+                els.pdfConfiguredInfo.innerHTML = `Podzielone strony: <strong class="text-amber-700">${configuredCount}</strong> z ${state.totalPages}`;
+                els.btnExportPdfAll.disabled = false;
+                els.btnExportZipAll.disabled = false;
+            }
+        }
+
+        /**
+         * Wczytywanie pliku (Obraz lub PDF)
+         */
+        async function handleFileUpload(file) {
+            if (!file) return;
+
+            const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+            const isImage = file.type.startsWith('image/');
+
+            if (!isPdf && !isImage) {
+                showToast('Nieobsługiwany format pliku. Wybierz obraz lub PDF.', 'error');
+                return;
+            }
+
+            setLoading(true, 'Wczytywanie pliku...');
+            state.fileName = file.name.replace(/\.[^/.]+$/, '');
+            state.pagesData = {};
+            state.currentPage = 1;
+            state.hoveredLine = null;
+            state.draggingLine = null;
+            state.highlightedSlice = null;
+
+            els.fileNameBadge.textContent = file.name;
+            els.fileNameBadge.classList.remove('hidden');
+
+            try {
+                if (isImage) {
+                    state.fileType = 'image';
+                    state.pdfDoc = null;
+                    state.totalPages = 1;
+
+                    els.pdfNavBar.classList.add('hidden');
+                    els.pdfSettingsBox.classList.add('hidden');
+                    els.btnExportPdfAll.classList.add('hidden');
+                    els.btnExportZipAll.classList.add('hidden');
+
+                    const img = new Image();
+                    const objectUrl = URL.createObjectURL(file);
+                    await new Promise((resolve, reject) => {
+                        img.onload = resolve;
+                        img.onerror = reject;
+                        img.src = objectUrl;
+                    });
+
+                    state.sourceCanvas.width = img.naturalWidth;
+                    state.sourceCanvas.height = img.naturalHeight;
+                    const sCtx = state.sourceCanvas.getContext('2d');
+                    sCtx.clearRect(0, 0, img.naturalWidth, img.naturalHeight);
+                    sCtx.drawImage(img, 0, 0);
+                    URL.revokeObjectURL(objectUrl);
+
+                    finishDocumentLoad();
+                    showToast('Obraz wczytany pomyślnie!', 'success');
+                } else {
+                    state.fileType = 'pdf';
+                    const arrayBuffer = await file.arrayBuffer();
+                    state.pdfDoc = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+                    state.totalPages = state.pdfDoc.numPages;
+
+                    els.pdfNavBar.classList.remove('hidden');
+                    els.pdfSettingsBox.classList.remove('hidden');
+                    els.btnExportPdfAll.classList.remove('hidden');
+                    els.btnExportZipAll.classList.remove('hidden');
+
+                    els.pdfTotalPages.textContent = state.totalPages;
+                    els.pdfPageSelect.innerHTML = '';
+                    for (let i = 1; i <= state.totalPages; i++) {
+                        const opt = document.createElement('option');
+                        opt.value = i;
+                        opt.textContent = i;
+                        els.pdfPageSelect.appendChild(opt);
+                    }
+
+                    await loadPdfPage(1, true);
+                    showToast(`Wczytano dokument PDF (${state.totalPages} str.)`, 'success');
+                }
+            } catch (err) {
+                console.error(err);
+                showToast('Wystąpił błąd podczas otwierania pliku.', 'error');
+            } finally {
+                setLoading(false);
+            }
+        }
+
+        async function loadPdfPage(pageNum, resetZoom = false) {
+            if (!state.pdfDoc || pageNum < 1 || pageNum > state.totalPages) return;
+            setLoading(true, `Renderowanie strony ${pageNum} z ${state.totalPages}...`);
+
+            try {
+                state.currentPage = pageNum;
+                els.pdfPageSelect.value = pageNum;
+                els.btnPdfPrev.disabled = pageNum <= 1;
+                els.btnPdfNext.disabled = pageNum >= state.totalPages;
+
+                const page = await state.pdfDoc.getPage(pageNum);
+                const viewport = page.getViewport({ scale: state.pdfScale });
+
+                state.sourceCanvas.width = viewport.width;
+                state.sourceCanvas.height = viewport.height;
+                const sCtx = state.sourceCanvas.getContext('2d');
+
+                await page.render({
+                    canvasContext: sCtx,
+                    viewport: viewport
+                }).promise;
+
+                if (resetZoom) {
+                    finishDocumentLoad();
+                } else {
+                    els.infoDimensions.textContent = `${state.sourceCanvas.width} × ${state.sourceCanvas.height} px`;
+                    applyCanvasDisplaySize();
+                    renderCanvas();
+                    updateSlicesPreview();
+                    updateActionButtons();
+                }
+            } catch (err) {
+                console.error(err);
+                showToast('Błąd renderowania strony PDF.', 'error');
+            } finally {
+                setLoading(false);
+            }
+        }
+
+        function finishDocumentLoad() {
+            els.dropZone.classList.add('hidden');
+            els.canvasWrapper.classList.remove('hidden');
+            els.zoomControls.classList.remove('hidden');
+
+            els.infoDimensions.textContent = `${state.sourceCanvas.width} × ${state.sourceCanvas.height} px`;
+            fitZoomToViewport();
+            updateSlicesPreview();
+            updateActionButtons();
+        }
+
+        /**
+         * Skalowanie i rysowanie na płótnie (Canvas)
+         */
+        function fitZoomToViewport() {
+            if (!state.fileType) return;
+            const pad = 48;
+            const availW = Math.max(200, els.canvasViewport.clientWidth - pad);
+            const availH = Math.max(200, els.canvasViewport.clientHeight - pad);
+            const scaleX = availW / state.sourceCanvas.width;
+            const scaleY = availH / state.sourceCanvas.height;
+            state.zoom = Math.min(scaleX, scaleY, 1);
+            if (state.zoom < 0.1) state.zoom = 0.1;
+
+            applyCanvasDisplaySize();
+            renderCanvas();
+        }
+
+        function setZoom(newZoom) {
+            state.zoom = Math.max(0.1, Math.min(4, newZoom));
+            applyCanvasDisplaySize();
+            renderCanvas();
+        }
+
+        function applyCanvasDisplaySize() {
+            const dispW = Math.round(state.sourceCanvas.width * state.zoom);
+            const dispH = Math.round(state.sourceCanvas.height * state.zoom);
+
+            els.editorCanvas.width = dispW;
+            els.editorCanvas.height = dispH;
+            els.zoomLevelText.textContent = `${Math.round(state.zoom * 100)}%`;
+        }
+
+        function renderCanvas() {
+            if (!state.fileType) return;
+
+            const w = els.editorCanvas.width;
+            const h = els.editorCanvas.height;
+            const data = getCurrentPageData();
+
+            ctx.clearRect(0, 0, w, h);
+
+            // 1. Rysuj źródłowy obraz / stronę PDF
+            ctx.drawImage(state.sourceCanvas, 0, 0, w, h);
+
+            // 2. Numeracja i podświetlenie wycinków
+            const { xs, ys } = getSortedBoundaries();
+            let sliceIdx = 0;
+            for (let r = 0; r < ys.length - 1; r++) {
+                for (let c = 0; c < xs.length - 1; c++) {
+                    const rx = xs[c] * w;
+                    const ry = ys[r] * h;
+                    const rw = (xs[c + 1] - xs[c]) * w;
+                    const rh = (ys[r + 1] - ys[r]) * h;
+
+                    if (state.highlightedSlice === sliceIdx) {
+                        ctx.fillStyle = 'rgba(79, 70, 229, 0.22)';
+                        ctx.fillRect(rx, ry, rw, rh);
+                        ctx.strokeStyle = '#4f46e5';
+                        ctx.lineWidth = 3;
+                        ctx.strokeRect(rx + 1.5, ry + 1.5, rw - 3, rh - 3);
+                    }
+
+                    // Etykieta numeru części jeśli kafelek jest wystarczająco duży
+                    if (rw > 34 && rh > 24 && (xs.length > 2 || ys.length > 2)) {
+                        ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+                        ctx.beginPath();
+                        ctx.roundRect(rx + 6, ry + 6, 26, 18, 4);
+                        ctx.fill();
+
+                        ctx.fillStyle = '#ffffff';
+                        ctx.font = '600 10px Inter, sans-serif';
+                        ctx.textAlign = 'center';
+                        ctx.textBaseline = 'middle';
+                        ctx.fillText(`#${sliceIdx + 1}`, rx + 19, ry + 15);
+                    }
+                    sliceIdx++;
+                }
+            }
+
+            // 3. Rysuj istniejące linie pionowe
+            data.vLines.forEach((normX, idx) => {
+                const x = Math.round(normX * w) + 0.5;
+                const isHovered = (state.hoveredLine && state.hoveredLine.type === 'v' && state.hoveredLine.index === idx) ||
+                                  (state.draggingLine && state.draggingLine.type === 'v' && state.draggingLine.index === idx);
+                
+                drawCutLine(x, 0, x, h, isHovered, state.activeTool === 'eraser' && isHovered);
+            });
+
+            // 4. Rysuj istniejące linie poziome
+            data.hLines.forEach((normY, idx) => {
+                const y = Math.round(normY * h) + 0.5;
+                const isHovered = (state.hoveredLine && state.hoveredLine.type === 'h' && state.hoveredLine.index === idx) ||
+                                  (state.draggingLine && state.draggingLine.type === 'h' && state.draggingLine.index === idx);
+
+                drawCutLine(0, y, w, y, isHovered, state.activeTool === 'eraser' && isHovered);
+            });
+
+            // 5. Podgląd nowej linii pod kursorem (gdy nie najechano na istniejącą)
+            if (state.hoverPos && !state.hoveredLine && !state.draggingLine && state.activeTool !== 'eraser') {
+                ctx.save();
+                ctx.setLineDash([6, 4]);
+                ctx.lineWidth = 2;
+                ctx.strokeStyle = 'rgba(2, 132, 199, 0.9)';
+
+                if (state.activeTool === 'v') {
+                    const px = Math.round(state.hoverPos.x * w) + 0.5;
+                    ctx.beginPath();
+                    ctx.moveTo(px, 0);
+                    ctx.lineTo(px, h);
+                    ctx.stroke();
+                } else if (state.activeTool === 'h') {
+                    const py = Math.round(state.hoverPos.y * h) + 0.5;
+                    ctx.beginPath();
+                    ctx.moveTo(0, py);
+                    ctx.lineTo(w, py);
+                    ctx.stroke();
+                }
+                ctx.restore();
+            }
+        }
+
+        function drawCutLine(x1, y1, x2, y2, isHighlighted, isDeleteMode) {
+            ctx.save();
+            // Biała poświata kontrastowa
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+            ctx.lineWidth = isHighlighted ? 4 : 3;
+            ctx.beginPath();
+            ctx.moveTo(x1, y1);
+            ctx.lineTo(x2, y2);
+            ctx.stroke();
+
+            // Główna linia cięcia
+            if (isDeleteMode) {
+                ctx.strokeStyle = '#e11d48';
+            } else if (isHighlighted) {
+                ctx.strokeStyle = '#0284c7';
+            } else {
+                ctx.strokeStyle = '#dc2626';
+            }
+            ctx.lineWidth = isHighlighted ? 2.5 : 1.5;
+            ctx.beginPath();
+            ctx.moveTo(x1, y1);
+            ctx.lineTo(x2, y2);
+            ctx.stroke();
+
+            // Uchwyt na środku linii po najechaniu
+            if (isHighlighted && !isDeleteMode) {
+                const mx = (x1 + x2) / 2;
+                const my = (y1 + y2) / 2;
+                ctx.fillStyle = '#ffffff';
+                ctx.strokeStyle = '#0284c7';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.arc(mx, my, 6, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.stroke();
+            }
+            ctx.restore();
+        }
+
+        /**
+         * Wykrywanie linii pod kursorem i obsługa interakcji na Canvas
+         */
+        function getNormalizedCoords(clientX, clientY) {
+            const rect = els.editorCanvas.getBoundingClientRect();
+            const x = Math.max(0.005, Math.min(0.995, (clientX - rect.left) / rect.width));
+            const y = Math.max(0.005, Math.min(0.995, (clientY - rect.top) / rect.height));
+            return { x, y, rawX: clientX - rect.left, rawY: clientY - rect.top };
+        }
+
+        function findLineAt(rawX, rawY) {
+            const w = els.editorCanvas.width;
+            const h = els.editorCanvas.height;
+            const threshold = 8; // px tolerancji
+            const data = getCurrentPageData();
+
+            for (let i = 0; i < data.vLines.length; i++) {
+                if (Math.abs(data.vLines[i] * w - rawX) <= threshold) {
+                    return { type: 'v', index: i };
+                }
+            }
+            for (let i = 0; i < data.hLines.length; i++) {
+                if (Math.abs(data.hLines[i] * h - rawY) <= threshold) {
+                    return { type: 'h', index: i };
+                }
+            }
+            return null;
+        }
+
+        function updateCursorStyle() {
+            if (state.draggingLine) {
+                els.editorCanvas.style.cursor = state.draggingLine.type === 'v' ? 'ew-resize' : 'ns-resize';
+                return;
+            }
+            if (state.hoveredLine) {
+                if (state.activeTool === 'eraser') {
+                    els.editorCanvas.style.cursor = 'pointer';
+                } else {
+                    els.editorCanvas.style.cursor = state.hoveredLine.type === 'v' ? 'ew-resize' : 'ns-resize';
+                }
+                return;
+            }
+            els.editorCanvas.style.cursor = state.activeTool === 'eraser' ? 'not-allowed' : 'crosshair';
+        }
+
+        els.editorCanvas.addEventListener('pointermove', (e) => {
+            if (!state.fileType) return;
+            const coords = getNormalizedCoords(e.clientX, e.clientY);
+            state.hoverPos = { x: coords.x, y: coords.y };
+
+            const origX = Math.round(coords.x * state.sourceCanvas.width);
+            const origY = Math.round(coords.y * state.sourceCanvas.height);
+            els.infoCursor.textContent = `${origX}, ${origY} px`;
+
+            if (state.draggingLine) {
+                const data = getCurrentPageData();
+                if (state.draggingLine.type === 'v') {
+                    data.vLines[state.draggingLine.index] = coords.x;
+                } else {
+                    data.hLines[state.draggingLine.index] = coords.y;
+                }
+                renderCanvas();
+                return;
+            }
+
+            state.hoveredLine = findLineAt(coords.rawX, coords.rawY);
+            updateCursorStyle();
+            renderCanvas();
+        });
+
+        els.editorCanvas.addEventListener('pointerleave', () => {
+            state.hoverPos = null;
+            state.hoveredLine = null;
+            els.infoCursor.textContent = '-';
+            if (!state.draggingLine) {
+                renderCanvas();
+            }
+        });
+
+        els.editorCanvas.addEventListener('pointerdown', (e) => {
+            if (!state.fileType || e.button !== 0) return;
+            const coords = getNormalizedCoords(e.clientX, e.clientY);
+            const hit = findLineAt(coords.rawX, coords.rawY);
+            const data = getCurrentPageData();
+
+            if (hit) {
+                if (state.activeTool === 'eraser') {
+                    pushHistory();
+                    if (hit.type === 'v') data.vLines.splice(hit.index, 1);
+                    else data.hLines.splice(hit.index, 1);
+                    state.hoveredLine = null;
+                    renderCanvas();
+                    updateSlicesPreview();
+                    updateActionButtons();
+                } else {
+                    pushHistory();
+                    state.draggingLine = hit;
+                    els.editorCanvas.setPointerCapture(e.pointerId);
+                    updateCursorStyle();
+                }
+                return;
+            }
+
+            // Dodawanie nowej linii
+            if (state.activeTool === 'v') {
+                pushHistory();
+                data.vLines.push(coords.x);
+                renderCanvas();
+                updateSlicesPreview();
+                updateActionButtons();
+            } else if (state.activeTool === 'h') {
+                pushHistory();
+                data.hLines.push(coords.y);
+                renderCanvas();
+                updateSlicesPreview();
+                updateActionButtons();
+            }
+        });
+
+        els.editorCanvas.addEventListener('pointerup', (e) => {
+            if (state.draggingLine) {
+                state.draggingLine = null;
+                els.editorCanvas.releasePointerCapture(e.pointerId);
+                updateCursorStyle();
+                renderCanvas();
+                updateSlicesPreview();
+                updateActionButtons();
+            }
+        });
+
+        // Usuwanie linii prawym przyciskiem myszy
+        els.editorCanvas.addEventListener('contextmenu', (e) => {
+            e.preventDefault();
+            if (!state.fileType) return;
+            const coords = getNormalizedCoords(e.clientX, e.clientY);
+            const hit = findLineAt(coords.rawX, coords.rawY);
+            if (hit) {
+                const data = getCurrentPageData();
+                pushHistory();
+                if (hit.type === 'v') data.vLines.splice(hit.index, 1);
+                else data.hLines.splice(hit.index, 1);
+                state.hoveredLine = null;
+                renderCanvas();
+                updateSlicesPreview();
+                updateActionButtons();
+            }
+        });
+
+        // Usuwanie linii podwójnym kliknięciem
+        els.editorCanvas.addEventListener('dblclick', (e) => {
+            if (!state.fileType) return;
+            const coords = getNormalizedCoords(e.clientX, e.clientY);
+            const hit = findLineAt(coords.rawX, coords.rawY);
+            if (hit) {
+                const data = getCurrentPageData();
+                pushHistory();
+                if (hit.type === 'v') data.vLines.splice(hit.index, 1);
+                else data.hLines.splice(hit.index, 1);
+                state.hoveredLine = null;
+                renderCanvas();
+                updateSlicesPreview();
+                updateActionButtons();
+            }
+        });
+
+        /**
+         * Generator równej siatki oraz akcje na liniach
+         */
+        function generateEqualGrid() {
+            if (!state.fileType) return;
+            const cols = Math.max(1, Math.min(50, parseInt(els.gridCols.value) || 1));
+            const rows = Math.max(1, Math.min(50, parseInt(els.gridRows.value) || 1));
+            els.gridCols.value = cols;
+            els.gridRows.value = rows;
+
+            const data = getCurrentPageData();
+            pushHistory();
+
+            data.vLines = [];
+            for (let c = 1; c < cols; c++) {
+                data.vLines.push(c / cols);
+            }
+
+            data.hLines = [];
+            for (let r = 1; r < rows; r++) {
+                data.hLines.push(r / rows);
+            }
+
+            renderCanvas();
+            updateSlicesPreview();
+            updateActionButtons();
+            showToast(`Podzielono stronę na ${cols} × ${rows} (${cols * rows} części)`, 'success');
+        }
+
+        function clearCurrentPageLines() {
+            if (!state.fileType) return;
+            const data = getCurrentPageData();
+            if (data.vLines.length === 0 && data.hLines.length === 0) return;
+
+            pushHistory();
+            data.vLines = [];
+            data.hLines = [];
+            renderCanvas();
+            updateSlicesPreview();
+            updateActionButtons();
+        }
+
+        function applyCurrentGridToAllPdfPages() {
+            if (state.fileType !== 'pdf') return;
+            const current = getCurrentPageData();
+            for (let p = 1; p <= state.totalPages; p++) {
+                if (p === state.currentPage) continue;
+                state.pagesData[p] = {
+                    vLines: [...current.vLines],
+                    hLines: [...current.hLines],
+                    history: []
+                };
+            }
+            updateActionButtons();
+            showToast(`Skopiowano układ linii na wszystkie ${state.totalPages} stron PDF!`, 'success');
+        }
+
+        /**
+         * Generowanie miniatur i wycinanie fragmentów
+         */
+        function extractSliceDataURL(sourceCanvas, x1, y1, sw, sh, format, maxThumbWidth = null) {
+            const origW = Math.max(1, Math.round(sw));
+            const origH = Math.max(1, Math.round(sh));
+
+            let targetW = origW;
+            let targetH = origH;
+
+            if (maxThumbWidth && origW > maxThumbWidth) {
+                const ratio = maxThumbWidth / origW;
+                targetW = Math.round(origW * ratio);
+                targetH = Math.max(1, Math.round(origH * ratio));
+            }
+
+            const tempCanvas = document.createElement('canvas');
+            tempCanvas.width = targetW;
+            tempCanvas.height = targetH;
+            const tCtx = tempCanvas.getContext('2d');
+
+            if (format === 'jpeg') {
+                tCtx.fillStyle = '#ffffff';
+                tCtx.fillRect(0, 0, targetW, targetH);
+            }
+
+            tCtx.drawImage(sourceCanvas, x1, y1, sw, sh, 0, 0, targetW, targetH);
+            const mime = format === 'jpeg' ? 'image/jpeg' : 'image/png';
+
+            return {
+                dataUrl: tempCanvas.toDataURL(mime, 0.92),
+                width: origW,
+                height: origH
+            };
+        }
+
+        function extractSliceBlob(sourceCanvas, x1, y1, sw, sh, format) {
+            return new Promise((resolve) => {
+                const width = Math.max(1, Math.round(sw));
+                const height = Math.max(1, Math.round(sh));
+                const tempCanvas = document.createElement('canvas');
+                tempCanvas.width = width;
+                tempCanvas.height = height;
+                const tCtx = tempCanvas.getContext('2d');
+
+                if (format === 'jpeg') {
+                    tCtx.fillStyle = '#ffffff';
+                    tCtx.fillRect(0, 0, width, height);
+                }
+
+                tCtx.drawImage(sourceCanvas, x1, y1, sw, sh, 0, 0, width, height);
+                const mime = format === 'jpeg' ? 'image/jpeg' : 'image/png';
+                tempCanvas.toBlob((blob) => resolve(blob), mime, 0.92);
+            });
+        }
+
+        function updateSlicesPreview() {
+            if (!state.fileType) return;
+
+            const { xs, ys } = getSortedBoundaries();
+            const w = state.sourceCanvas.width;
+            const h = state.sourceCanvas.height;
+            const totalSlices = (xs.length - 1) * (ys.length - 1);
+
+            els.slicesCountBadge.textContent = totalSlices;
+            els.slicesPreviewList.innerHTML = '';
+
+            // Ograniczamy liczbę miniatur na żywo przy ekstremalnie gęstej siatce dla płynności
+            const maxPreviewItems = 60;
+            let idx = 0;
+
+            for (let r = 0; r < ys.length - 1; r++) {
+                for (let c = 0; c < xs.length - 1; c++) {
+                    const currentIndex = idx;
+                    const x1 = xs[c] * w;
+                    const y1 = ys[r] * h;
+                    const sw = (xs[c + 1] - xs[c]) * w;
+                    const sh = (ys[r + 1] - ys[r]) * h;
+
+                    if (currentIndex < maxPreviewItems) {
+                        const thumb = extractSliceDataURL(state.sourceCanvas, x1, y1, sw, sh, 'png', 220);
+
+                        const card = document.createElement('div');
+                        card.className = 'group relative bg-white border border-slate-200 hover:border-indigo-500 rounded-xl p-1.5 flex flex-col gap-1.5 transition cursor-pointer shadow-2xs hover:shadow-sm';
+                        card.title = `Kliknij, aby pobrać część #${currentIndex + 1} (${thumb.width}×${thumb.height} px)`;
+
+                        card.innerHTML = `
+                            <div class="aspect-square w-full checkerboard-bg rounded-lg overflow-hidden flex items-center justify-center relative border border-slate-100">
+                                <img src="${thumb.dataUrl}" alt="Część ${currentIndex + 1}" class="max-w-full max-h-full object-contain" />
+                                <div class="absolute inset-0 bg-indigo-600/80 opacity-0 group-hover:opacity-100 transition flex items-center justify-center">
+                                    <i data-lucide="download" class="w-5 h-5 text-white"></i>
+                                </div>
+                            </div>
+                            <div class="flex items-center justify-between px-1 text-[10px]">
+                                <span class="font-bold text-slate-800">#${currentIndex + 1}</span>
+                                <span class="text-slate-500 font-mono">${thumb.width}×${thumb.height}</span>
+                            </div>
+                        `;
+
+                        card.addEventListener('mouseenter', () => {
+                            state.highlightedSlice = currentIndex;
+                            renderCanvas();
+                        });
+                        card.addEventListener('mouseleave', () => {
+                            state.highlightedSlice = null;
+                            renderCanvas();
+                        });
+                        card.addEventListener('click', async () => {
+                            const blob = await extractSliceBlob(state.sourceCanvas, x1, y1, sw, sh, state.exportFormat);
+                            const pageTag = state.fileType === 'pdf' ? `_str${state.currentPage}` : '';
+                            triggerDownload(blob, `${state.fileName}${pageTag}_czesc_${currentIndex + 1}.${state.exportFormat}`);
+                        });
+
+                        els.slicesPreviewList.appendChild(card);
+                    }
+                    idx++;
+                }
+            }
+
+            if (totalSlices > maxPreviewItems) {
+                const note = document.createElement('div');
+                note.className = 'col-span-full text-center text-[11px] text-slate-500 py-2 bg-white rounded-lg border border-slate-200';
+                note.textContent = `Wyświetlono pierwsze ${maxPreviewItems} z ${totalSlices} części. Wszystkie zostaną uwzględnione w eksporcie.`;
+                els.slicesPreviewList.appendChild(note);
+            }
+
+            lucide.createIcons();
+        }
+
+        function triggerDownload(blob, filename) {
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+        }
+
+        /**
+         * Eksport do dokumentu PDF (jsPDF)
+         */
+        async function exportCurrentPageToPdf() {
+            if (!state.fileType) return;
+            setLoading(true, 'Generowanie pliku PDF...');
+            await new Promise(r => setTimeout(r, 30));
+
+            try {
+                const { jsPDF } = window.jspdf;
+                const { xs, ys } = getSortedBoundaries();
+                const w = state.sourceCanvas.width;
+                const h = state.sourceCanvas.height;
+                const ext = state.exportFormat;
+                const jsPdfFormat = ext === 'jpeg' ? 'JPEG' : 'PNG';
+
+                let doc = null;
+                let count = 0;
+
+                for (let r = 0; r < ys.length - 1; r++) {
+                    for (let c = 0; c < xs.length - 1; c++) {
+                        const x1 = xs[c] * w;
+                        const y1 = ys[r] * h;
+                        const sw = (xs[c + 1] - xs[c]) * w;
+                        const sh = (ys[r + 1] - ys[r]) * h;
+
+                        const slice = extractSliceDataURL(state.sourceCanvas, x1, y1, sw, sh, ext);
+                        const orientation = slice.width >= slice.height ? 'l' : 'p';
+
+                        if (!doc) {
+                            doc = new jsPDF({
+                                orientation: orientation,
+                                unit: 'px',
+                                format: [slice.width, slice.height],
+                                hotfixes: ['px_scaling']
+                            });
+                        } else {
+                            doc.addPage([slice.width, slice.height], orientation);
+                        }
+
+                        doc.addImage(slice.dataUrl, jsPdfFormat, 0, 0, slice.width, slice.height);
+                        count++;
+                    }
+                }
+
+                const pageTag = state.fileType === 'pdf' ? `_str${state.currentPage}` : '';
+                doc.save(`${state.fileName}${pageTag}_podzielony.pdf`);
+                showToast(`Wygenerowano PDF (${count} ${getPolishSliceWord(count)})!`, 'success');
+            } catch (err) {
+                console.error(err);
+                showToast('Błąd podczas generowania pliku PDF.', 'error');
+            } finally {
+                setLoading(false);
+            }
+        }
+
+        async function exportAllPagesToPdf() {
+            if (state.fileType !== 'pdf' || !state.pdfDoc) return;
+            setLoading(true, `Tworzenie dokumentu PDF ze wszystkich ${state.totalPages} stron...`);
+
+            try {
+                const { jsPDF } = window.jspdf;
+                const ext = state.exportFormat;
+                const jsPdfFormat = ext === 'jpeg' ? 'JPEG' : 'PNG';
+                const offCanvas = document.createElement('canvas');
+                const offCtx = offCanvas.getContext('2d');
+
+                let doc = null;
+                let totalExported = 0;
+
+                for (let p = 1; p <= state.totalPages; p++) {
+                    setLoading(true, `Przetwarzanie strony ${p} z ${state.totalPages}...`);
+                    await new Promise(r => setTimeout(r, 15));
+
+                    const page = await state.pdfDoc.getPage(p);
+                    const viewport = page.getViewport({ scale: state.pdfScale });
+
+                    offCanvas.width = viewport.width;
+                    offCanvas.height = viewport.height;
+                    await page.render({ canvasContext: offCtx, viewport }).promise;
+
+                    const pData = state.pagesData[p] || { vLines: [], hLines: [] };
+                    const { xs, ys } = getSortedBoundaries(pData);
+
+                    for (let r = 0; r < ys.length - 1; r++) {
+                        for (let c = 0; c < xs.length - 1; c++) {
+                            const x1 = xs[c] * viewport.width;
+                            const y1 = ys[r] * viewport.height;
+                            const sw = (xs[c + 1] - xs[c]) * viewport.width;
+                            const sh = (ys[r + 1] - ys[r]) * viewport.height;
+
+                            const slice = extractSliceDataURL(offCanvas, x1, y1, sw, sh, ext);
+                            const orientation = slice.width >= slice.height ? 'l' : 'p';
+
+                            if (!doc) {
+                                doc = new jsPDF({
+                                    orientation: orientation,
+                                    unit: 'px',
+                                    format: [slice.width, slice.height],
+                                    hotfixes: ['px_scaling']
+                                });
+                            } else {
+                                doc.addPage([slice.width, slice.height], orientation);
+                            }
+
+                            doc.addImage(slice.dataUrl, jsPdfFormat, 0, 0, slice.width, slice.height);
+                            totalExported++;
+                        }
+                    }
+                }
+
+                doc.save(`${state.fileName}_calosc_podzielona.pdf`);
+                showToast(`Zapisano PDF (${totalExported} stron wynikowych)!`, 'success');
+            } catch (err) {
+                console.error(err);
+                showToast('Błąd podczas tworzenia wielostronicowego PDF.', 'error');
+            } finally {
+                setLoading(false);
+            }
+        }
+
+        /**
+         * Eksport do archiwum ZIP (JSZip)
+         */
+        async function exportCurrentPageZip() {
+            if (!state.fileType) return;
+            setLoading(true, 'Pakowanie plików do ZIP...');
+
+            try {
+                const zip = new JSZip();
+                const { xs, ys } = getSortedBoundaries();
+                const w = state.sourceCanvas.width;
+                const h = state.sourceCanvas.height;
+                const ext = state.exportFormat;
+                const pageTag = state.fileType === 'pdf' ? `_str${state.currentPage}` : '';
+
+                let idx = 1;
+                for (let r = 0; r < ys.length - 1; r++) {
+                    for (let c = 0; c < xs.length - 1; c++) {
+                        const x1 = xs[c] * w;
+                        const y1 = ys[r] * h;
+                        const sw = (xs[c + 1] - xs[c]) * w;
+                        const sh = (ys[r + 1] - ys[r]) * h;
+
+                        const blob = await extractSliceBlob(state.sourceCanvas, x1, y1, sw, sh, ext);
+                        zip.file(`${state.fileName}${pageTag}_w${r + 1}_k${c + 1}_(${idx}).${ext}`, blob);
+                        idx++;
+                    }
+                }
+
+                const zipBlob = await zip.generateAsync({ type: 'blob' });
+                triggerDownload(zipBlob, `${state.fileName}${pageTag}_wycinki.zip`);
+                showToast('Pobrano archiwum ZIP!', 'success');
+            } catch (err) {
+                console.error(err);
+                showToast('Błąd podczas tworzenia archiwum ZIP.', 'error');
+            } finally {
+                setLoading(false);
+            }
+        }
+
+        async function exportAllPagesZip() {
+            if (state.fileType !== 'pdf' || !state.pdfDoc) return;
+            setLoading(true, 'Pakowanie wszystkich stron PDF do ZIP...');
+
+            try {
+                const zip = new JSZip();
+                const ext = state.exportFormat;
+                const offCanvas = document.createElement('canvas');
+                const offCtx = offCanvas.getContext('2d');
+
+                for (let p = 1; p <= state.totalPages; p++) {
+                    setLoading(true, `Renderowanie i cięcie strony ${p} z ${state.totalPages}...`);
+                    const page = await state.pdfDoc.getPage(p);
+                    const viewport = page.getViewport({ scale: state.pdfScale });
+
+                    offCanvas.width = viewport.width;
+                    offCanvas.height = viewport.height;
+                    await page.render({ canvasContext: offCtx, viewport }).promise;
+
+                    const pData = state.pagesData[p] || { vLines: [], hLines: [] };
+                    const { xs, ys } = getSortedBoundaries(pData);
+                    const folder = zip.folder(`Strona_${String(p).padStart(2, '0')}`);
+
+                    let idx = 1;
+                    for (let r = 0; r < ys.length - 1; r++) {
+                        for (let c = 0; c < xs.length - 1; c++) {
+                            const x1 = xs[c] * viewport.width;
+                            const y1 = ys[r] * viewport.height;
+                            const sw = (xs[c + 1] - xs[c]) * viewport.width;
+                            const sh = (ys[r + 1] - ys[r]) * viewport.height;
+
+                            const blob = await extractSliceBlob(offCanvas, x1, y1, sw, sh, ext);
+                            folder.file(`str${p}_w${r + 1}_k${c + 1}_(${idx}).${ext}`, blob);
+                            idx++;
+                        }
+                    }
+                }
+
+                const zipBlob = await zip.generateAsync({ type: 'blob' });
+                triggerDownload(zipBlob, `${state.fileName}_wszystkie_strony.zip`);
+                showToast('Pobrano kompletne archiwum ZIP!', 'success');
+            } catch (err) {
+                console.error(err);
+                showToast('Błąd podczas tworzenia archiwum ZIP.', 'error');
+            } finally {
+                setLoading(false);
+            }
+        }
+
+        /**
+         * Podpięcie zdarzeń UI i skrótów klawiszowych
+         */
+        els.fileInput.addEventListener('change', (e) => {
+            if (e.target.files.length > 0) {
+                handleFileUpload(e.target.files[0]);
+                e.target.value = '';
+            }
+        });
+
+        ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(ev => {
+            els.canvasViewport.addEventListener(ev, (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+            });
+        });
+
+        els.canvasViewport.addEventListener('dragover', () => {
+            els.dropZone.classList.add('border-indigo-500', 'bg-indigo-50/40');
+        });
+        els.canvasViewport.addEventListener('dragleave', () => {
+            els.dropZone.classList.remove('border-indigo-500', 'bg-indigo-50/40');
+        });
+        els.canvasViewport.addEventListener('drop', (e) => {
+            els.dropZone.classList.remove('border-indigo-500', 'bg-indigo-50/40');
+            if (e.dataTransfer.files.length > 0) {
+                handleFileUpload(e.dataTransfer.files[0]);
+            }
+        });
+
+        function setTool(tool) {
+            state.activeTool = tool;
+            [els.toolV, els.toolH, els.toolEraser].forEach(btn => {
+                btn.classList.remove('bg-indigo-600', 'bg-rose-600', 'text-white', 'shadow-sm');
+                btn.classList.add('text-slate-600');
+            });
+
+            if (tool === 'v') {
+                els.toolV.classList.add('bg-indigo-600', 'text-white', 'shadow-sm');
+                els.toolV.classList.remove('text-slate-600');
+            } else if (tool === 'h') {
+                els.toolH.classList.add('bg-indigo-600', 'text-white', 'shadow-sm');
+                els.toolH.classList.remove('text-slate-600');
+            } else if (tool === 'eraser') {
+                els.toolEraser.classList.add('bg-rose-600', 'text-white', 'shadow-sm');
+                els.toolEraser.classList.remove('text-slate-600');
+            }
+            updateCursorStyle();
+            renderCanvas();
+        }
+
+        els.toolV.addEventListener('click', () => setTool('v'));
+        els.toolH.addEventListener('click', () => setTool('h'));
+        els.toolEraser.addEventListener('click', () => setTool('eraser'));
+
+        els.btnUndo.addEventListener('click', undo);
+        els.btnClear.addEventListener('click', clearCurrentPageLines);
+        els.btnGenerateGrid.addEventListener('click', generateEqualGrid);
+        els.btnApplyGridAllPages.addEventListener('click', applyCurrentGridToAllPdfPages);
+
+        // Nawigacja PDF
+        els.btnPdfPrev.addEventListener('click', () => loadPdfPage(state.currentPage - 1));
+        els.btnPdfNext.addEventListener('click', () => loadPdfPage(state.currentPage + 1));
+        els.pdfPageSelect.addEventListener('change', (e) => loadPdfPage(parseInt(e.target.value)));
+        els.pdfScaleSelect.addEventListener('change', (e) => {
+            state.pdfScale = parseInt(e.target.value);
+            if (state.fileType === 'pdf') {
+                loadPdfPage(state.currentPage, false);
+            }
+        });
+
+        // Zoom
+        els.btnZoomIn.addEventListener('click', () => setZoom(state.zoom + 0.15));
+        els.btnZoomOut.addEventListener('click', () => setZoom(state.zoom - 0.15));
+        els.btnZoomFit.addEventListener('click', fitZoomToViewport);
+
+        // Format obrazu (PNG / JPEG)
+        els.fmtPng.addEventListener('click', () => {
+            state.exportFormat = 'png';
+            els.fmtPng.classList.add('bg-white', 'text-slate-900', 'shadow-2xs', 'font-semibold');
+            els.fmtPng.classList.remove('text-slate-500', 'font-medium');
+            els.fmtJpeg.classList.remove('bg-white', 'text-slate-900', 'shadow-2xs', 'font-semibold');
+            els.fmtJpeg.classList.add('text-slate-500', 'font-medium');
+        });
+
+        els.fmtJpeg.addEventListener('click', () => {
+            state.exportFormat = 'jpeg';
+            els.fmtJpeg.classList.add('bg-white', 'text-slate-900', 'shadow-2xs', 'font-semibold');
+            els.fmtJpeg.classList.remove('text-slate-500', 'font-medium');
+            els.fmtPng.classList.remove('bg-white', 'text-slate-900', 'shadow-2xs', 'font-semibold');
+            els.fmtPng.classList.add('text-slate-500', 'font-medium');
+        });
+
+        // Przyciski eksportu
+        els.btnExportPdfPage.addEventListener('click', exportCurrentPageToPdf);
+        els.btnExportPdfAll.addEventListener('click', exportAllPagesToPdf);
+        els.btnExportZipPage.addEventListener('click', exportCurrentPageZip);
+        els.btnExportZipAll.addEventListener('click', exportAllPagesZip);
+
+        // Skróty klawiszowe
+        window.addEventListener('keydown', (e) => {
+            if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+
+            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+                e.preventDefault();
+                undo();
+            } else if (e.key.toLowerCase() === 'v') {
+                setTool('v');
+            } else if (e.key.toLowerCase() === 'h') {
+                setTool('h');
+            } else if (e.key.toLowerCase() === 'e') {
+                setTool('eraser');
+            } else if (e.key === 'ArrowLeft' && state.fileType === 'pdf') {
+                loadPdfPage(state.currentPage - 1);
+            } else if (e.key === 'ArrowRight' && state.fileType === 'pdf') {
+                loadPdfPage(state.currentPage + 1);
+            }
+        });
+
+        window.addEventListener('resize', () => {
+            if (state.fileType) {
+                renderCanvas();
+            }
+        });
+    </script>
+</body>
+</html>
