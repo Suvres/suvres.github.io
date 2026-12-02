@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>4 Prompty po Symulacji — Kurs AI w Harcerstwie</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+          },
+          colors: {
+            forest: {
+              50: '#f3f7f5',
+              100: '#e2ece7',
+              700: '#1c5439',
+              800: '#16432e',
+              900: '#113323',
+            },
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    /* Styl bazowy zapewniający spójność i czytelność na każdym ekranie */
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background-color: #f4f6f5;
+      color: #16221b;
+    }
+    .prompt-text {
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+  <!-- Pasek powiadomień o stanie kopiowania / błędach -->
+  <div
+    id="statusBanner"
+    role="status"
+    aria-live="polite"
+    class="fixed bottom-4 right-4 z-50 hidden max-w-sm w-full px-4 sm:px-0 pointer-events-none"
+  >
+    <div id="statusBannerInner" class="rounded-xl px-4 py-3 text-sm font-medium shadow-lg border"></div>
+  </div>
+
+  <!-- Nagłówek strony -->
+  <header class="bg-forest-900 text-white border-b border-forest-800">
+    <div class="max-w-4xl mx-auto px-4 sm:px-6 py-7">
+      <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-forest-800 border border-emerald-700/60 text-emerald-200 text-xs font-semibold mb-3">
+        <span>Ściągawka warsztatowa</span>
+        <span>•</span>
+        <span>Kurs AI w harcerstwie</span>
+      </div>
+      <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight">
+        4 prompty po symulacji
+      </h1>
+      <p class="text-sm sm:text-base text-emerald-100/85 mt-2 leading-relaxed">
+        Gotowe do skopiowania i wklejenia w czacie prompty wspierające kolejne etapy pracy nad zbiórką lub grą harcerską.
+      </p>
+    </div>
+  </header>
+
+  <!-- Główna treść z 4 sekcjami promptów -->
+  <main class="flex-1 max-w-4xl w-full mx-auto px-4 sm:px-6 py-8">
+    <div id="promptsContainer" class="space-y-5"></div>
+  </main>
+
+  <!-- Stopka -->
+  <footer class="bg-white border-t border-slate-200 py-4 px-4 sm:px-6 text-center text-xs text-slate-500">
+    Kliknij „Kopiuj” w wybranej sekcji, aby przenieść dokładny tekst promptu do schowka.
+  </footer>
+
+  <script>
+    /**
+     * Lista 4 promptów przygotowanych na zakończenie symulacji.
+     * Teksty odpowiadają dokładnie podanym wzorom.
+     */
+    const PROMPTS = [
+      {
+        id: 'prompt-1',
+        number: '01',
+        heading: 'Start z burzą pomysłów',
+        description: 'Rozpoczęcie pracy od tematu i kluczowych elementów z propozycjami kierunków oraz pytaniami doprecyzowującymi.',
+        text: 'Zrób krótką burzę mózgów na zbiórkę harcerską o temacie: [wpisz temat/okazję, np. radosny 3 Maja]. Uwzględnij: [wpisz kluczowe elementy, np. grę miejską, łączność radiową, zagadki]. Podaj 4–5 konkretnych kierunków i na koniec zadaj 2–3 krótkie pytania doprecyzowujące.'
+      },
+      {
+        id: 'prompt-2',
+        number: '02',
+        heading: 'Zmiana planów',
+        description: 'Korekta koncepcji w trakcie pracy przy zachowaniu wybranych wątków i aktualizacji opisu, celów oraz szkieletu.',
+        text: 'Zmieniamy kierunek. Zostawiamy wątek [wpisz co zostaje, np. łączności radiowej i motyw 3 Maja], ale przebuduj koncepcję pod: [wpisz nowy układ, np. trasę bezobsługową w ActionBound, ok. 10 długich punktów po mieście i po 3 kluczowe punkty na grupę]. Zaktualizuj krótko opis zadania, cele i szkielet.'
+      },
+      {
+        id: 'prompt-3',
+        number: '03',
+        heading: 'Podsumowanie',
+        description: 'Zwięzłe uporządkowanie dotychczasowych ustaleń bez dopisywania niepotwierdzonych elementów.',
+        text: 'Podsumuj dotychczasowe ustalenia w punktach: główna idea, cele, przebieg/szkielet oraz kluczowe szczegóły i zmienne do dopięcia. Bądź zwięzły i wypisz tylko to, co zostało już ustalone.'
+      },
+      {
+        id: 'prompt-4',
+        number: '04',
+        heading: 'Prośba o utworzenie dokumentu na podstawie szablonu',
+        description: 'Przeniesienie ustaleń do nowego dokumentu Google z wypełnieniem zmiennych {{...}} i zachowaniem struktury.',
+        text: 'Utwórz nowy dokument Google na podstawie szablonu [nazwa szablonu lub wklejony szablon]. Wypełnij zmienne {{...}} konkretnymi ustaleniami z naszej rozmowy, zachowując strukturę szablonu i jasny, praktyczny język.'
+      },
+      {
+        id: 'prompt-5',
+        number: '05',
+        heading: 'Prośba o wygenerowanie prompta muzycznego',
+        description: 'Prośba do czata o wygenerowanie nowego promptu który jest ustrukturyzowany do wygenerowania muzyki',
+        text: 'Przygotuj mi prompt do wygenerowania muzyki: radosna, zabawna, fantastyczna, chór męskich głosów, ma być podniosła i niesamowita, ma być na motywach serialów Disney Channel, gdzie nastolatki są siedzą na zajęciach i walczą z nudą na nudnych zajęciach i w stylu high chool musical nagle tańczą i śpiewają, tekst po polsku',
+      }
+    ];
+
+    // Przechowuje identyfikatory aktywnych timerów powrotu przycisku do stanu "Kopiuj"
+    const resetTimers = {};
+    let bannerTimer = null;
+
+    /**
+     * Renderuje wszystkie 4 sekcje promptów na stronie.
+     */
+    function renderPrompts() {
+      const container = document.getElementById('promptsContainer');
+      if (!container) return;
+
+      container.innerHTML = PROMPTS.map((item) => `
+        <section
+          aria-labelledby="heading-${item.id}"
+          class="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-5 sm:p-6 transition hover:border-slate-300"
+        >
+          <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 pb-4 border-b border-slate-100">
+            <div>
+              <div class="flex items-center gap-2.5">
+                <span class="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-forest-100 text-forest-900 text-xs font-extrabold">
+                  ${escapeHtml(item.number)}
+                </span>
+                <h2 id="heading-${item.id}" class="text-lg sm:text-xl font-bold text-slate-900">
+                  ${escapeHtml(item.heading)}
+                </h2>
+              </div>
+              <p class="text-xs sm:text-sm text-slate-500 mt-1.5">
+                ${escapeHtml(item.description)}
+              </p>
+            </div>
+
+            <button
+              id="copy-btn-${item.id}"
+              type="button"
+              onclick="copyPromptById('${item.id}')"
+              class="shrink-0 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-forest-700 hover:bg-forest-800 active:scale-[0.99] text-white text-sm font-semibold transition cursor-pointer shadow-xs min-w-[128px]"
+            >
+              <span id="copy-icon-${item.id}" aria-hidden="true">📋</span>
+              <span id="copy-label-${item.id}">Kopiuj</span>
+            </button>
+          </div>
+
+          <div class="mt-4">
+            <pre
+              id="text-${item.id}"
+              class="prompt-text rounded-xl bg-slate-50 border border-slate-200/80 p-4 text-sm sm:text-[15px] leading-relaxed text-slate-800 select-all"
+            >${escapeHtml(item.text)}</pre>
+          </div>
+        </section>
+      `).join('');
+    }
+
+    /**
+     * Kopiuje wskazany prompt do schowka z wykorzystaniem Clipboard API
+     * oraz zapasowego rozwiązania opartego na ukrytym textarea i execCommand('copy').
+     */
+    async function copyPromptById(promptId) {
+      const item = PROMPTS.find((p) => p.id === promptId);
+      if (!item) return;
+
+      const textToCopy = item.text;
+      let copied = false;
+
+      try {
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+          await navigator.clipboard.writeText(textToCopy);
+          copied = true;
+        }
+      } catch (clipboardError) {
+        // W części środowisk (np. ograniczone iframe lub brak uprawnień) przechodzimy do fallbacku
+        copied = false;
+      }
+
+      if (!copied) {
+        copied = fallbackCopyText(textToCopy);
+      }
+
+      if (copied) {
+        setCopiedButtonState(promptId);
+        showStatusBanner(`Skopiowano prompt: „${item.heading}”.`, 'success');
+      } else {
+        showStatusBanner('Nie udało się automatycznie skopiować tekstu. Zaznacz treść i użyj Ctrl+C / Cmd+C.', 'error');
+      }
+    }
+
+    /**
+     * Zapasowa metoda kopiowania tekstu do schowka przez tymczasowe pole textarea.
+     */
+    function fallbackCopyText(text) {
+      try {
+        const textarea = document.createElement('textarea');
+        textarea.value = text;
+        textarea.setAttribute('readonly', '');
+        textarea.style.position = 'fixed';
+        textarea.style.top = '-9999px';
+        textarea.style.left = '-9999px';
+        document.body.appendChild(textarea);
+
+        textarea.focus();
+        textarea.select();
+        textarea.setSelectionRange(0, textarea.value.length);
+
+        const successful = document.execCommand('copy');
+        document.body.removeChild(textarea);
+        return Boolean(successful);
+      } catch (err) {
+        return false;
+      }
+    }
+
+    /**
+     * Zmienia wygląd przycisku na "Skopiowano!" i przywraca stan "Kopiuj" po 1800 ms.
+     */
+    function setCopiedButtonState(promptId) {
+      const btn = document.getElementById(`copy-btn-${promptId}`);
+      const icon = document.getElementById(`copy-icon-${promptId}`);
+      const label = document.getElementById(`copy-label-${promptId}`);
+      if (!btn || !icon || !label) return;
+
+      if (resetTimers[promptId]) {
+        clearTimeout(resetTimers[promptId]);
+      }
+
+      btn.classList.remove('bg-forest-700', 'hover:bg-forest-800');
+      btn.classList.add('bg-emerald-600', 'hover:bg-emerald-700');
+      icon.textContent = '✓';
+      label.textContent = 'Skopiowano!';
+
+      resetTimers[promptId] = setTimeout(() => {
+        btn.classList.remove('bg-emerald-600', 'hover:bg-emerald-700');
+        btn.classList.add('bg-forest-700', 'hover:bg-forest-800');
+        icon.textContent = '📋';
+        label.textContent = 'Kopiuj';
+        delete resetTimers[promptId];
+      }, 1800);
+    }
+
+    /**
+     * Wyświetla krótkie powiadomienie w prawym dolnym rogu ekranu.
+     */
+    function showStatusBanner(message, type = 'success') {
+      const banner = document.getElementById('statusBanner');
+      const inner = document.getElementById('statusBannerInner');
+      if (!banner || !inner) return;
+
+      if (bannerTimer) {
+        clearTimeout(bannerTimer);
+      }
+
+      inner.textContent = message;
+      if (type === 'error') {
+        inner.className = 'rounded-xl px-4 py-3 text-sm font-medium shadow-lg border bg-rose-50 text-rose-900 border-rose-200';
+      } else {
+        inner.className = 'rounded-xl px-4 py-3 text-sm font-medium shadow-lg border bg-forest-900 text-white border-forest-800';
+      }
+
+      banner.classList.remove('hidden');
+
+      bannerTimer = setTimeout(() => {
+        banner.classList.add('hidden');
+        bannerTimer = null;
+      }, 2200);
+    }
+
+    /**
+     * Bezpieczne kodowanie znaków HTML dla tekstu wstawianego do szablonu.
+     */
+    function escapeHtml(value) {
+      return String(value)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    // Inicjalizacja strony po załadowaniu DOM
+    document.addEventListener('DOMContentLoaded', renderPrompts);
+  </script>
+</body>
+</html>
