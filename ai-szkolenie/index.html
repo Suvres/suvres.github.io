@@ -39,9 +39,28 @@
       white-space: pre-wrap;
       word-break: break-word;
     }
+	.link-list {
+		margin-inline: auto;
+		text-align: center;
+		align-items:center;
+		img {
+			margin: 40px;
+			height: 40rem;
+		}
+		
+		a {
+			border: 1px solid #B3E5FC;
+			border-radius: 0.25rem;
+			background: #B3E5FC;
+			padding: 10px;
+			font-size: 24px;
+		}
+	}
+	
   </style>
 </head>
 <body class="min-h-screen flex flex-col">
+ 
   <!-- Pasek powiadomień o stanie kopiowania / błędach -->
   <div
     id="statusBanner"
@@ -68,6 +87,11 @@
       </p>
     </div>
   </header>
+
+<div class="link-list">
+	<img src="./docs.png" alt="link"/>
+	<a href="https://docs.google.com/document/d/15FdNr_l5Bg9N3zNUHf3Sopym-uU4doHNAQEjutXlq0g/edit?usp=sharing" target="_blank">Link do dokumentu</a>
+  </div>
 
   <!-- Główna treść z 4 sekcjami promptów -->
   <main class="flex-1 max-w-4xl w-full mx-auto px-4 sm:px-6 py-8">
@@ -119,7 +143,14 @@
         heading: 'Prośba o wygenerowanie prompta muzycznego',
         description: 'Prośba do czata o wygenerowanie nowego promptu który jest ustrukturyzowany do wygenerowania muzyki',
         text: 'Przygotuj mi prompt do wygenerowania muzyki: radosna, zabawna, fantastyczna, chór męskich głosów, ma być podniosła i niesamowita, ma być na motywach serialów Disney Channel, gdzie nastolatki są siedzą na zajęciach i walczą z nudą na nudnych zajęciach i w stylu high chool musical nagle tańczą i śpiewają, tekst po polsku',
-      }
+      },
+	  {
+		id: 'live-strona',
+		number: '06',
+		heading: 'Zadanie-live do wygenerowania strony internetowej',
+		description: 'generujemy na żywo',
+		text: 'czas na pracę na żywo'
+	  }
     ];
 
     // Przechowuje identyfikatory aktywnych timerów powrotu przycisku do stanu "Kopiuj"
